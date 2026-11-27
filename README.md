@@ -1,6 +1,6 @@
 # CVaR options portfolio for NIFTY 50
 
-This project builds a long-only portfolio of NIFTY 50 index options that minimises CVaR at the 5% level for a given target return. Scenarios are bootstrapped from historical 24-trading-day NIFTY returns (2019-2023), the problem is solved as the Rockafellar-Uryasev LP, and each solution is checked against its KKT conditions using the duals from the solver. The portfolios are then evaluated out of sample on 2024-2025 windows.
+This project builds a long-only portfolio of NIFTY 50 index options that minimises CVaR at the 5% level for a given target return. Scenarios are bootstrapped from historical 24-trading-day NIFTY returns (2019-2023), the problem is solved as the Rockafellar-Uryasev LP, and each solution is checked against its KKT conditions using the duals from the solver. The portfolios are then evaluated out of sample on 2024-2025 windows. Part 2 repeats this with NIFTY, a gold ETF (GOLDBEES), cash earning a 6% T-bill rate and a 15% cap per option, and uses the dual of the cap to measure what the cap costs.
 
 Setup: `pip install -r requirements.txt`
 
@@ -9,5 +9,5 @@ Data: `data/options.csv` holds the 29-Dec-2026 NIFTY monthly contracts (strikes 
 Run: `python main.py`
 
 Outputs in `out/`:
-- `frontier.csv`, `weights.csv`, `stability.csv`
-- `frontier.png`, `gamma.png`, `weights.png`, `lambda.png`, `hist.png`
+- Part 1: `frontier.csv`, `weights.csv`, `stability.csv`, `frontier.png`, `gamma.png`, `weights.png`, `lambda.png`, `hist.png`
+- Part 2: `frontier2.csv`, `weights2.csv`, `caps.csv`, `frontier2.png`, `weights2.png`

@@ -4,19 +4,17 @@ import pandas as pd
 import yfinance as yf
 from config import TRAIN, TEST, T
 
-CACHE = "data/nifty.csv"
+CACHE = "data/prices.csv"
 
 
 def load_index():
     if os.path.exists(CACHE):
-        return pd.read_csv(CACHE, index_col=0, parse_dates=True).iloc[:, 0]
+        return pd.read_csv(CACHE, index_col=0, parse_dates=True)
     # yfinance treats end as exclusive
-    df = yf.download("^NSEI", start=TRAIN[0], end=pd.Timestamp(TEST[1]) + pd.Timedelta(days=1), auto_adjust=True, progress=False)
-    c = df["Close"]
-    if isinstance(c, pd.DataFrame):
-        c = c.squeeze("columns")
-    c = c.dropna()
-    c.name = "close"
+    df = yf.download(["^NSEI", "GOLDBEES.NS"], start=TRAIN[0], end=pd.Timestamp(TEST[1]) + pd.Timedelta(days=1),
+                     auto_adjust=True, progress=False)["Close"]
+    c = df[["^NSEI", "GOLDBEES.NS"]].dropna()
+    c.columns = ["nifty", "gold"]
     c.to_csv(CACHE)
     return c
 
@@ -48,6 +46,6 @@ def load_options(path):
 
 
 def returns(rho, K, typ, p, S0):
-    ST = S0 * (1 + rho)
+    ST = S0 * (1 + rho[:, 0])
     P = np.where(typ, np.maximum(ST[:, None] - K, 0), np.maximum(K - ST[:, None], 0))
     return (P - p) / p

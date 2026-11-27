@@ -10,7 +10,7 @@ def save(fig, name):
     plt.close(fig)
 
 
-def plot_frontier(fr):
+def plot_frontier(fr, name="frontier.png"):
     fig, ax = plt.subplots()
     ax.plot(fr["cvar_in"], fr["rt"], "o-", label="in-sample")
     ax.plot(fr["cvar_out"], fr["mean_out"], "s-", label="out-of-sample")
@@ -18,7 +18,7 @@ def plot_frontier(fr):
     ax.set_ylabel("expected return")
     ax.set_title("Mean-CVaR frontier")
     ax.legend()
-    save(fig, "frontier.png")
+    save(fig, name)
 
 
 def plot_gamma(fr):
@@ -30,7 +30,7 @@ def plot_gamma(fr):
     save(fig, "gamma.png")
 
 
-def plot_weights(W):
+def plot_weights(W, name="weights.png"):
     W = W.loc[:, (W > 1e-6).any()]
     fig, ax = plt.subplots(figsize=(8, 5))
     pos = np.arange(len(W))
@@ -44,7 +44,7 @@ def plot_weights(W):
     ax.set_ylabel("weight")
     ax.set_title("Portfolio weights along the frontier")
     ax.legend(fontsize=7, bbox_to_anchor=(1.01, 1), loc="upper left")
-    save(fig, "weights.png")
+    save(fig, name)
 
 
 def plot_lambda(R, res):
