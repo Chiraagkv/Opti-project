@@ -1,22 +1,32 @@
 import os
 import numpy as np
 import pandas as pd
-from config import S0, T, S, a, SEED, OPT_FILE, NPTS, S_LIST, RF, CAP, CAPS
-from data import load_index, roll_returns, split, bootstrap, load_options, returns
-from model import solve, frontier, cvar, max_excess
-from checks import check_cvar, check_kkt, loss
-import plots
+import utils
+from model import solve, frontier, cvar, loss, check, max_excess
+
+S0 = 25349.65                 # NIFTY spot at the 23-Nov-2026 close, when the option chain was exported
+T = 24                        # trading days to expiry (24-Nov-2026 to 29-Dec-2026, NSE holidays removed)
+S = 400                       # in-sample scenarios
+a = 0.05                      # CVaR tail level
+SEED = 42
+TRAIN = ("2019-01-01", "2023-12-31")
+TEST = ("2024-01-01", "2025-12-31")
+OPT_FILE = "data/options.csv"
+NPTS = 10                     # points on the frontier
+S_LIST = [200, 400, 600, 800]
+RF = 0.06 * T / 252           # part 2: 6% T-bill yield over T days
+CAP = 0.15                    # part 2: max weight per option contract
+CAPS = [0.10, 0.15, 0.20, 0.30, 1.0]
 
 
 def table(R_in, R_out, pts, lab, tag):
     rows = []
     for res in pts:
-        cc = check_cvar(R_in, res, a)
-        kk = check_kkt(R_in, res, a)
-        x, Lo = res["x"], loss(R_out, res)
-        rows.append(dict(rt=res["rt"], cvar_in=res["obj"], var_in=res["z"] + 0.0, var_20=cc["var"],
-                         gamma=res["g"], cap_dual=res["beta"].sum(), cash=1 - x.sum(), mean_out=-Lo.mean(),
-                         cvar_out=cvar(Lo, a), n_tail=kk["n_tail"], stat_resid=kk["stat_resid"]))
+        ck = check(R_in, res, a)
+        Lo = loss(R_out, res)
+        rows.append(dict(rt=res["rt"], cvar_in=res["obj"], var_in=res["z"] + 0.0, var_20=ck["var"],
+                         gamma=res["g"], cap_dual=res["beta"].sum(), cash=1 - res["x"].sum(), mean_out=-Lo.mean(),
+                         cvar_out=cvar(Lo, a), n_tail=ck["n_tail"], stat_resid=ck["stat_resid"]))
     fr = pd.DataFrame(rows)
     W = pd.DataFrame([r["x"] for r in pts], index=fr["rt"].round(6), columns=lab)
     fr.to_csv(f"out/frontier{tag}.csv", index=False)
@@ -27,32 +37,29 @@ def table(R_in, R_out, pts, lab, tag):
 
 if __name__ == "__main__":
     os.makedirs("out", exist_ok=True)
-    r_tr, r_te = split(roll_returns(load_index(), T))
+    r_tr, r_te = utils.windows(utils.load_prices(TRAIN[0], TEST[1]), T, TRAIN, TEST)
     print(f"train windows {len(r_tr)}, test windows {len(r_te)}")
 
-    rho = bootstrap(r_tr, S, SEED)
-    K, typ, p = load_options(OPT_FILE)
+    rho = utils.bootstrap(r_tr, S, SEED)
+    K, typ, p = utils.load_options(OPT_FILE)
+    n = len(K)
     lab = [f"{k:.0f}{'C' if t else 'P'}" for k, t in zip(K, typ)]
-    R_in = returns(rho, K, typ, p, S0)
-    R_out = returns(r_te, K, typ, p, S0)
-    mu = R_in.mean(0)
-    print(pd.DataFrame({"premium": p, "mu": mu}, index=lab).round(4).to_string())
+    R_in = utils.option_returns(rho, K, typ, p, S0)
+    R_out = utils.option_returns(r_te, K, typ, p, S0)
+    print(pd.DataFrame({"premium": p, "mu": R_in.mean(0)}, index=lab).round(4).to_string())
 
     # part 1: options only, cash earns 0, no caps
     print("part 1: options only")
-    pts = frontier(R_in, a, NPTS)
+    pts = frontier(R_in, a, NPTS, 0.0, np.ones(n))
     fr, W = table(R_in, R_out, pts, lab, "")
 
-    mid = len(pts) // 2
-    rt_mid = pts[mid]["rt"]
+    mid = NPTS // 2
     st = []
     for s in S_LIST:
-        R = returns(bootstrap(r_tr, s, SEED), K, typ, p, S0)
-        rt = min(rt_mid, max(0.8 * R.mean(0).max(), 0))
-        res = solve(R, rt, a)
-        top = np.argsort(res["x"])[::-1][:3]
-        row = dict(S=s, rt=rt, cvar_in=res["obj"], z=res["z"], cvar_out=cvar(-R_out @ res["x"], a))
-        for j, i in enumerate(top):
+        R = utils.option_returns(utils.bootstrap(r_tr, s, SEED), K, typ, p, S0)
+        res = solve(R, min(pts[mid]["rt"], 0.8 * R.mean(0).max()), a, 0.0, np.ones(n))
+        row = dict(S=s, rt=res["rt"], cvar_in=res["obj"], z=res["z"], cvar_out=cvar(loss(R_out, res), a))
+        for j, i in enumerate(np.argsort(res["x"])[::-1][:3]):
             row[f"top{j + 1}"] = f"{lab[i]}:{abs(res['x'][i]):.3f}"
         st.append(row)
     st = pd.DataFrame(st)
@@ -62,29 +69,25 @@ if __name__ == "__main__":
     # part 2: add NIFTY and GOLD, cash earns the T-bill rate, options capped at CAP
     print("part 2: options + NIFTY + GOLD + T-bills")
     R2_in, R2_out = np.hstack([R_in, rho]), np.hstack([R_out, r_te])
-    lab2 = lab + ["NIFTY", "GOLD"]
-    capv = np.r_[np.full(len(K), CAP), 1, 1]
-    pts2 = frontier(R2_in, a, NPTS, RF, capv)
-    fr2, W2 = table(R2_in, R2_out, pts2, lab2, "2")
+    pts2 = frontier(R2_in, a, NPTS, RF, np.r_[np.full(n, CAP), 1, 1])
+    fr2, W2 = table(R2_in, R2_out, pts2, lab + ["NIFTY", "GOLD"], "2")
 
-    # sweep the cap at the middle target; -sum(beta) is the predicted slope of CVaR in the cap
-    rt2 = pts2[mid]["rt"]
+    # sweep the cap at the middle target; -sum(beta) is the slope of the optimal CVaR in the cap
     cs = []
     for c in CAPS:
-        cv = np.r_[np.full(len(K), c), 1, 1]
-        rt = min(rt2, RF + 0.8 * max_excess(R2_in, RF, cv))
-        res = solve(R2_in, rt, a, RF, cv)
-        cs.append(dict(cap=c, rt=rt, cvar_in=res["obj"],
-                       cap_dual=res["beta"][:len(K)].sum(), cvar_out=cvar(loss(R2_out, res), a)))
+        cv = np.r_[np.full(n, c), 1, 1]
+        res = solve(R2_in, min(pts2[mid]["rt"], RF + 0.8 * max_excess(R2_in, RF, cv)), a, RF, cv)
+        cs.append(dict(cap=c, rt=res["rt"], cvar_in=res["obj"], cap_dual=res["beta"][:n].sum(),
+                       cvar_out=cvar(loss(R2_out, res), a)))
     cs = pd.DataFrame(cs)
     cs.to_csv("out/caps.csv", index=False)
     print(cs.round(5).to_string(index=False))
 
-    plots.plot_frontier(fr)
-    plots.plot_gamma(fr)
-    plots.plot_weights(W)
-    plots.plot_lambda(R_in, pts[mid])
-    plots.plot_hist(R_in, R_out, pts[mid])
-    plots.plot_frontier(fr2, "frontier2.png")
-    plots.plot_weights(W2, "weights2.png")
+    utils.plot_frontier(fr, "frontier.png")
+    utils.plot_gamma(fr)
+    utils.plot_weights(W, "weights.png")
+    utils.plot_lambda(loss(R_in, pts[mid]), pts[mid])
+    utils.plot_hist(loss(R_in, pts[mid]), loss(R_out, pts[mid]), pts[mid])
+    utils.plot_frontier(fr2, "frontier2.png")
+    utils.plot_weights(W2, "weights2.png")
     print("all checks passed")
