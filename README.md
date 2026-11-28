@@ -4,11 +4,11 @@ This project builds a long-only portfolio of NIFTY 50 index options that minimis
 
 Setup: `pip install -r requirements.txt`. Daily prices are cached in `data/prices.csv`; `yfinance` is only called if that file is missing.
 
-Data: `data/options.csv` holds the 29-Dec-2026 NIFTY monthly contracts (strikes 25000-25600, last traded prices at the 23-Nov-2026 close, spot 25349.65), taken from the NSE option chain. To use another expiry, fill it in from the NSE option chain page. Use one monthly expiry, 6-8 near-the-money calls and puts, and the last traded price as the premium (columns `strike,type,premium,lot`, with `type` set to `C` or `P`). Set `S0` at the top of `main.py` to the spot price at the time of the export and `T` to the number of trading days to expiry.
+Data: `data/options.csv` holds the 29-Dec-2026 NIFTY monthly contracts (strikes 25000-25600, last traded prices at the 23-Nov-2026 close, spot 25349.65), taken from the NSE option chain. To use another expiry, fill it in from the NSE option chain page. Use one monthly expiry, 6-8 near-the-money calls and puts, and the last traded price as the premium (columns `strike,type,premium,lot`, with `type` set to `C` or `P`). Set `S0` in the first code cell of `main.ipynb` to the spot price at the time of the export and `T` to the number of trading days to expiry.
 
-Run: `python main.py`
+Run: open `main.ipynb` and run all cells (`jupyter nbconvert --to notebook --execute --inplace main.ipynb` from the command line).
 
-Code: `main.py` (constants and experiments), `model.py` (LP, frontier, CVaR, KKT checks), `utils.py` (data, returns, plots).
+Code: everything is in `main.ipynb`: constants, data and scenarios, the LP, frontier and KKT checks, both experiments and the plots.
 
 Outputs in `out/`:
 - Part 1: `frontier.csv`, `weights.csv`, `stability.csv`, `frontier.png`, `gamma.png`, `weights.png`, `lambda.png`, `hist.png`

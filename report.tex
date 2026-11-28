@@ -1,0 +1,289 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\graphicspath{{out/}}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\newcommand{\CVaR}{\mathrm{CVaR}}
+\newcommand{\T}{^{\top}}
+
+\title{Minimising CVaR for a Portfolio of NIFTY 50 Index Options\\[2pt]
+\large A Rockafellar--Uryasev linear program and a check of its KKT conditions}
+\author{Chiraag K V, Utkarsh Gupta, Vivekanand Reddy}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We pick a long-only portfolio of NIFTY 50 index options and cash that minimises the 5\% conditional value-at-risk (CVaR) of the return to expiry, for a given target expected return. Scenarios are bootstrapped from historical 24-trading-day index returns (2019--2023), and premiums come from the NSE option chain for the 29-Dec-2026 monthly expiry. The problem is solved as the Rockafellar--Uryasev linear program. At every point of the efficient frontier we check the objective, the value-at-risk and the dual variables against the KKT conditions, and all of them hold to solver precision. The optimal portfolio is a single out-of-the-money call plus cash. The dual solution proves that this corner is optimal and that the frontier is a straight line with slope $1/\mu_{\max}=2.7366$. In a second model we add NIFTY, a gold ETF, cash earning the T-bill rate and a 15\% cap per option. The frontier then bends upwards, and the portfolios mix several call strikes with NIFTY and a 25600 put. Put--call parity shows that NIFTY plus that put is a synthetic 25600 call, and the dual of the cap tells us what the cap costs in CVaR. On the 2024--2025 test windows the risky portfolios of both models lose money. We trace this to realised volatility falling well below the implied volatility in the premiums.
+\end{abstract}
+
+\section{Problem setup}
+There are $n=14$ option contracts, calls and puts on the NIFTY 50 index with a single expiry. A portfolio puts a fraction $x_i\ge 0$ of capital into contract $i$ and keeps the remaining $1-\sum_i x_i$ in cash at zero return. Each contract is bought at its premium $p_i$ and held to expiry. In scenario $s$ the index ends at $S_T=S_0(1+\rho_s)$, where $\rho_s$ is a $T$-day index return, and the return on contract $i$ is
+\[
+R_{si}=\frac{\mathrm{payoff}_i(S_T)-p_i}{p_i},\qquad
+\mathrm{payoff}=\begin{cases}\max(S_T-K_i,0)&\text{call}\\ \max(K_i-S_T,0)&\text{put.}\end{cases}
+\]
+The portfolio loss is $L_s(x)=-\sum_i R_{si}x_i$, so a long option loses at most its premium ($R_{si}\ge -1$). The mean return is $\mu_i=\frac1S\sum_s R_{si}$ over the $S$ equally likely scenarios.
+
+\section{LP formulation}
+Rockafellar and Uryasev write $\CVaR_\alpha(x)=\min_\zeta\{\zeta+\frac{1}{\alpha S}\sum_s (L_s(x)-\zeta)_+\}$, and the minimising $\zeta$ is the value-at-risk. Replacing each positive part with an epigraph variable $u_s$ gives a linear program, with the dual variable of each constraint shown on the right:
+\begin{align*}
+\min_{x,\zeta,u}\quad & \zeta+\frac{1}{\alpha S}\sum_s u_s\\
+\text{s.t.}\quad & u_s\ge -R_s x-\zeta,\ s=1..S && (\lambda_s)\\
+& u_s\ge 0 && (\nu_s)\\
+& \mu\T x\ge r_t && (\gamma)\\
+& \mathbf 1\T x\le 1 && (\eta)\\
+& x\ge 0 && (\kappa)
+\end{align*}
+We use $\alpha=0.05$, $S=400$ and $n=14$, which gives 415 variables. Since $\alpha S=20$ is an integer, the LP objective is exactly the empirical CVaR, the mean of the 20 largest losses. The model is written in cvxpy and solved with HiGHS. We trace the frontier by solving for 10 targets $r_t$ spaced evenly from 0 to $0.8\max_i\mu_i$.
+
+\section{KKT conditions}
+With all multipliers non-negative, the Lagrangian is
+\[
+\mathcal L=\zeta+\tfrac{1}{\alpha S}\sum u_s-\sum\lambda_s(u_s+R_s x+\zeta)-\sum\nu_s u_s-\gamma(\mu\T x-r_t)+\eta(\mathbf 1\T x-1)-\kappa\T x.
+\]
+Stationarity gives three conditions:
+\begin{align*}
+\partial/\partial u_s:&\quad \tfrac{1}{\alpha S}-\lambda_s-\nu_s=0\ \Rightarrow\ 0\le\lambda_s\le\tfrac1{\alpha S}\\
+\partial/\partial\zeta:&\quad 1-\textstyle\sum_s\lambda_s=0\\
+\partial/\partial x_i:&\quad \gamma\mu_i+\textstyle\sum_s\lambda_s R_{si}=\eta-\kappa_i
+\end{align*}
+Complementary slackness requires $\lambda_s(u_s-L_s+\zeta)=0$, $\nu_s u_s=0$, $\gamma(\mu\T x-r_t)=0$, $\eta(1-\mathbf 1\T x)=0$ and $\kappa_i x_i=0$. In words:
+\begin{itemize}[nosep]
+\item $\lambda$ is a probability distribution over scenarios, capped at $1/(\alpha S)$. A scenario with loss above $\zeta^*$ has $u_s>0$, so $\nu_s=0$ and $\lambda_s$ sits at the cap. A scenario with loss below $\zeta^*$ has $u_s=0$ and a slack first constraint, so $\lambda_s=0$. Scenarios exactly at $\zeta^*$ can take fractional weight. So $\lambda$ is the worst-case tail distribution in the dual form of CVaR, and $\zeta^*$ is the VaR.
+\item $\gamma$ is the marginal CVaR cost of one more unit of target return, $d\CVaR^*/dr_t$. $\eta$ is the shadow price of capital and is zero whenever some cash is held. $\kappa_i$ is the reduced cost of a contract we do not hold.
+\end{itemize}
+cvxpy reports the duals of both $\ge$ and $\le$ constraints as non-negative numbers. If we use them exactly as reported, the residual of the $x$-stationarity equation is zero to machine precision (Section~\ref{sec:checks}), which confirms the sign convention.
+
+\section{Data and scenarios}
+\textbf{Index.} We downloaded daily closes of \texttt{\^{}NSEI} and of the GOLDBEES.NS gold ETF (used in Section~\ref{sec:part2}) from Yahoo Finance (\texttt{yfinance}) for 1-Jan-2019 to 31-Dec-2025 and aligned them on common dates. Overlapping $T$-day returns are $\rho=C_{t+T}/C_t-1$ with $T=24$, the number of NSE trading days from the price snapshot to expiry (25-Nov to 29-Dec-2026, excluding the holidays on 24-Nov and 25-Dec). A training window must end on or before 31-Dec-2023, which gives 1208 windows and keeps all test-period prices out of training. Test windows start on or after 1-Jan-2024, and there are 470 of them. We draw $S=400$ scenarios from the training windows by i.i.d.\ bootstrap with seed 42.
+
+\textbf{Options.} Premiums are last traded prices at the 23-Nov-2026 close for the 29-Dec-2026 monthly expiry, with the index at $S_0=25{,}349.65$. We use the 7 strikes nearest the spot in steps of 100 (25000--25600), with one call and one put at each. The numbers were pulled from NSE's public option-chain service with a short script instead of being typed in by hand, and every contract traded some volume that day. Call premiums fall and put premiums rise with the strike, and the quoted implied volatilities are about 15\%. The NIFTY lot size is 65, but we do not model lots.
+
+\begin{table}[h]\centering
+\begin{tabular}{rrr}\toprule
+Strike & Call premium & Put premium\\\midrule
+25000 & 776.55 & 267.05\\
+25100 & 701.55 & 303.40\\
+25200 & 646.95 & 339.45\\
+25300 & 582.70 & 377.70\\
+25400 & 531.00 & 421.30\\
+25500 & 473.30 & 470.10\\
+25600 & 425.10 & 520.10\\\bottomrule
+\end{tabular}
+\caption{Option premiums (INR, 23-Nov-2026 close).}
+\end{table}
+
+\section{Numerical verification}\label{sec:checks}
+At each of the 10 frontier points we checked the quantities in Table~2. All of the checks live in the notebook \texttt{main.ipynb}. The CVaR identity, the bounds on $\lambda$, $\sum\lambda=1$ and complementary slackness are assertions, so the run stops if one fails. The VaR match, the $x$-stationarity residual and the tail size are reported. All of them hold.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{lll}\toprule
+Check & Condition & Worst case over frontier\\\midrule
+CVaR identity & $|\mathrm{obj}-\text{mean of 20 largest losses}|<10^{-5}$ & $1.1\times10^{-16}$\\
+VaR & $\zeta^*=$ 20th largest loss & equal at all points\\
+Bounds on $\lambda$ & $0\le\lambda_s\le 1/(\alpha S)=0.05$ & $[0,\,0.0500]$\\
+Stationarity in $\zeta$ & $|\sum\lambda_s-1|<10^{-5}$ & $2.2\times10^{-16}$\\
+Compl.\ slackness & $\lambda_s>0\Rightarrow L_s\ge\zeta^*$;\ $L_s>\zeta^*\Rightarrow\lambda_s=1/(\alpha S)$ & holds\\
+Stationarity in $x$ & $\max_i|\gamma\mu_i+\sum\lambda_sR_{si}-\eta+\kappa_i|$ & $2.8\times10^{-16}$\\
+Tail size & number of scenarios with $\lambda_s>10^{-5}$ & 20--21 (expected $\approx20$)\\\bottomrule
+\end{tabular}
+\caption{KKT and CVaR checks.}
+\end{table}
+
+A few more than 20 scenarios carry weight because of ties. At the middle frontier point, 188 of the 400 scenarios have a loss exactly equal to $\zeta^*$. These are the scenarios where the chosen call expires worthless, so the loss equals its weight. The solver spreads the last part of the 0.05 tail mass over some of these tied scenarios, which complementary slackness allows.
+
+\section{Results}
+\textbf{Contract statistics.} Table~3 gives the in-sample mean return, the in-sample CVaR of holding each contract alone, and the mean return on the test windows. Every contract has a single-asset CVaR of exactly 1. Held alone, each option expires worthless in more than 5\% of training scenarios, so the worst 5\% of outcomes lose the whole premium. Calls have the higher in-sample means because the index rose strongly over 2019--2023. Out of sample, every contract has a negative mean return.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{lrrrr}\toprule
+Contract & Premium & $\mu$ (in-sample) & $\CVaR_{0.05}$ alone & Mean (test)\\\midrule
+25000C & 776.55 & 0.2292 & 1.000 & $-0.0747$\\
+25100C & 701.55 & 0.2608 & 1.000 & $-0.0873$\\
+25200C & 646.95 & 0.2640 & 1.000 & $-0.1255$\\
+25300C & 582.70 & 0.2941 & 1.000 & $-0.1492$\\
+25400C & 531.00 & 0.3045 & 1.000 & $-0.1890$\\
+25500C & 473.30 & 0.3412 & 1.000 & $-0.2169$\\
+25600C & 425.10 & 0.3654 & 1.000 & $-0.2584$\\
+25000P & 267.05 & 0.1000 & 1.000 & $-0.5617$\\
+25100P & 303.40 & 0.0671 & 1.000 & $-0.5425$\\
+25200P & 339.45 & 0.0517 & 1.000 & $-0.5161$\\
+25300P & 377.70 & 0.0413 & 1.000 & $-0.4857$\\
+25400P & 421.30 & 0.0253 & 1.000 & $-0.4561$\\
+25500P & 470.10 & 0.0084 & 1.000 & $-0.4275$\\
+25600P & 520.10 & $-0.0008$ & 1.000 & $-0.3967$\\\bottomrule
+\end{tabular}
+\caption{Per-contract returns over 24 trading days.}
+\end{table}
+
+\textbf{Frontier.} Table~4 and Figures~1--3 summarise the frontier. At every positive target the optimal portfolio holds only the 25600C, the most out-of-the-money call, and keeps the rest in cash. The weight on the call is $r_t/\mu_{25600C}$, the CVaR equals that weight, $\zeta^*=\CVaR$, and $\gamma$ is constant at 2.7366.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{rrrrrrrr}\toprule
+$r_t$ & CVaR in & VaR ($\zeta^*$) & $\gamma$ & cash & mean out & CVaR out & $\#\lambda>0$\\\midrule
+0.0000 & 0.0000 & 0.0000 & 0.0000 & 1.0000 & $-0.0000$ & 0.0000 & 20\\
+0.0325 & 0.0889 & 0.0889 & 2.7366 & 0.9111 & $-0.0230$ & 0.0889 & 21\\
+0.0650 & 0.1778 & 0.1778 & 2.7366 & 0.8222 & $-0.0459$ & 0.1778 & 21\\
+0.0974 & 0.2667 & 0.2667 & 2.7366 & 0.7333 & $-0.0689$ & 0.2667 & 21\\
+0.1299 & 0.3556 & 0.3556 & 2.7366 & 0.6444 & $-0.0919$ & 0.3556 & 21\\
+0.1624 & 0.4444 & 0.4444 & 2.7366 & 0.5556 & $-0.1148$ & 0.4444 & 21\\
+0.1949 & 0.5333 & 0.5333 & 2.7366 & 0.4667 & $-0.1378$ & 0.5333 & 21\\
+0.2274 & 0.6222 & 0.6222 & 2.7366 & 0.3778 & $-0.1608$ & 0.6222 & 21\\
+0.2599 & 0.7111 & 0.7111 & 2.7366 & 0.2889 & $-0.1837$ & 0.7111 & 21\\
+0.2923 & 0.8000 & 0.8000 & 2.7366 & 0.2000 & $-0.2067$ & 0.8000 & 21\\\bottomrule
+\end{tabular}
+\caption{Efficient frontier, in-sample ($S=400$) and out-of-sample (470 test windows).}
+\end{table}
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.62\textwidth]{frontier.png}
+\caption{Mean--CVaR frontier. In-sample it is a straight line through the origin. Out of sample, the same portfolios have negative mean returns.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.62\textwidth]{gamma.png}
+\caption{$\gamma$ against the target return. It stays at $1/\mu_{\max}=2.7366$, so the marginal CVaR cost of extra return is constant.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.7\textwidth]{weights.png}
+\caption{Weights along the frontier. Only the 25600C is ever held.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.62\textwidth]{hist.png}
+\caption{Middle frontier point. Distribution of portfolio return in-sample and out of sample, with $-\mathrm{VaR}$ marked. The spike at $-\mathrm{VaR}$ is the worthless-expiry outcome.}
+\end{figure}
+
+\textbf{Stability.} Table~5 re-solves the middle target for different scenario counts. The same contract is chosen every time. The CVaR moves only because the estimate of $\mu_{\max}$, and so the weight needed to reach the target, changes with the bootstrap sample.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{rrrrrl}\toprule
+$S$ & $r_t$ & CVaR in & $\zeta^*$ & CVaR out & largest weight\\\midrule
+200 & 0.1624 & 0.5950 & 0.5950 & 0.5950 & 25600C: 0.595\\
+400 & 0.1624 & 0.4444 & 0.4444 & 0.4444 & 25600C: 0.444\\
+600 & 0.1624 & 0.4778 & 0.4778 & 0.4778 & 25600C: 0.478\\
+800 & 0.1624 & 0.4917 & 0.4917 & 0.4917 & 25600C: 0.492\\\bottomrule
+\end{tabular}
+\caption{Sensitivity to the number of bootstrap scenarios (seed 42).}
+\end{table}
+
+\section{Discussion}
+\subsection{Why one contract is optimal}
+The dual solution proves that the corner portfolio is globally optimal, and it also explains why the frontier is linear. Take the optimal $\lambda,\gamma,\eta,\kappa$ at any positive target. For any feasible $x$, multiply the $x$-stationarity equation by $x_i$ and sum over $i$:
+\[
+\sum_s\lambda_sL_s(x)=-\sum_i x_i\sum_s\lambda_sR_{si}=\gamma\mu\T x+\kappa\T x-\eta\mathbf 1\T x\ \ge\ \gamma r_t,
+\]
+using $\kappa\ge0$, $x\ge0$, $\eta=0$ (cash is held, so the budget is slack) and $\mu\T x\ge r_t$. Since $0\le\lambda\le1/(\alpha S)$ and $\sum\lambda=1$, $\lambda$ lies in the CVaR risk envelope, so $\CVaR(x)\ge\sum_s\lambda_sL_s(x)$. Hence
+\[
+\CVaR_{0.05}(x)\ \ge\ \gamma\,r_t\qquad\text{for every feasible }x.
+\]
+The portfolio $x=(r_t/\mu_{\max})\,e_{25600C}$ reaches this bound. The call expires worthless in 47\% of scenarios, far more than 5\%, so its CVaR is exactly its weight $r_t/\mu_{\max}$. Therefore $\gamma=1/\mu_{\max}=1/0.3654=2.7366$, which is what the solver reports.
+
+In plain terms, any long option loses its whole premium in the worst 5\% of outcomes. Every contract therefore has the same risk (CVaR of 1 per unit of capital), and they differ only in mean return. A mixture could beat the best single contract only if some contracts paid off in the tail scenarios of the others. A put does protect the call against large falls, but then the worst 5\% moves to scenarios where the index ends between the strikes and both options expire worthless. 18\% of training scenarios end between 25000 and 25600, far more than 5\%. With long-only positions and these premiums, the dual certificate shows that no mixture does better.
+
+\subsection{Out-of-sample performance}
+Every contract loses money on the test windows, so every positive-target frontier portfolio does too. The index still rose over 2024--2025 (mean 24-day return 0.99\%), so direction is not the cause. Volatility is. Annualised, the standard deviation of 24-day returns was 19.9\% in training, which includes the 2020 crash, and only 10.4\% in the test period. The premiums imply about 15\%. Options priced at 15\% volatility look cheap against a 20\% history and expensive against a 10\% one, so the in-sample means are inflated by the volatile training period. Out-of-sample CVaR equals in-sample CVaR exactly because the call also expires worthless in 47\% of test windows.
+
+\section{Part 2: underlyings, T-bill cash and a position cap}\label{sec:part2}
+The Part 1 answer is simple because every long option has the same tail risk. To see what the optimiser does with a richer set of assets, we add two underlyings, NIFTY and the GOLDBEES gold ETF ($n=16$), let cash earn the T-bill rate $r_f=0.06\,T/252=0.00571$, and cap each option at $x_i\le c=0.15$. The NIFTY and gold returns come from the same bootstrapped windows as the options, so their joint behaviour is preserved.
+
+\subsection{Model and KKT conditions}
+Write $\tilde R_{si}=R_{si}-r_f$ for excess returns, so the portfolio return is $\tilde R_s x+r_f$. The objective is as in Section~2, and the constraints become
+\begin{align*}
+&u_s\ge-\tilde R_sx-r_f-\zeta\ (\lambda_s),\quad u_s\ge0,\quad \tilde\mu\T x\ge r_t-r_f\ (\gamma),\\
+&\mathbf 1\T x\le1\ (\eta),\quad x\ge0\ (\kappa),\quad x_i\le c\ (\beta_i)\ \text{for each option.}
+\end{align*}
+The conditions on $\lambda$ do not change, and stationarity in $x$ picks up the cap dual:
+\[
+\gamma\tilde\mu_i+\sum_s\lambda_s\tilde R_{si}=\eta-\kappa_i+\beta_i .
+\]
+$\beta_i\ge0$ is the shadow price of contract $i$'s cap, the fall in optimal CVaR per unit increase in $c_i$. The same code checks every condition in Table~2 at every Part 2 point, and all of them hold. The $x$-stationarity residual is at most $3.5\times10^{-16}$.
+
+\subsection{Optimal portfolios}
+\begin{table}[h]\centering\small
+\begin{tabular}{rrrrrrr}\toprule
+$r_t$ & CVaR in & VaR ($\zeta^*$) & $\gamma$ & $\sum\beta$ & mean out & CVaR out\\\midrule
+0.0057 & $-0.0057$ & $-0.0057$ & 0.0000 & 0.0000 & 0.0057 & $-0.0057$\\
+0.0316 & 0.0654 & 0.0654 & 2.8001 & 0.0000 & $-0.0127$ & 0.0654\\
+0.0576 & 0.1380 & 0.1380 & 2.8001 & 0.0000 & $-0.0318$ & 0.1380\\
+0.0835 & 0.2144 & 0.2144 & 3.0057 & 0.0727 & $-0.0495$ & 0.2144\\
+0.1094 & 0.2924 & 0.2924 & 3.0057 & 0.0727 & $-0.0668$ & 0.2924\\
+0.1354 & 0.3782 & 0.3782 & 3.3828 & 0.3301 & $-0.0837$ & 0.3782\\
+0.1613 & 0.4663 & 0.4663 & 3.5082 & 0.4524 & $-0.1003$ & 0.4663\\
+0.1872 & 0.5573 & 0.5573 & 3.5082 & 0.4524 & $-0.1142$ & 0.5573\\
+0.2132 & 0.6506 & 0.6468 & 3.7210 & 0.7216 & $-0.1261$ & 0.6489\\
+0.2391 & 0.7492 & 0.7440 & 3.9870 & 1.0099 & $-0.1428$ & 0.7459\\\bottomrule
+\end{tabular}
+\caption{Part 2 frontier (cash earns 0.00571, option cap 0.15). Cash is zero at every target above $r_f$.}
+\end{table}
+
+At $r_t=r_f$ the portfolio is all cash and the CVaR is $-r_f$. Above that it is fully invested. Calls enter in order of their in-sample mean (25600C, then 25500C, 25400C and so on) and each rises until it hits the cap. The remainder sits in NIFTY with a small 25600P position. At the middle target the portfolio is 61.6\% NIFTY, 15\% 25600C, 15\% 25500C, 7.2\% 25400C and 1.26\% 25600P. Unlike Part 1, $\gamma$ rises from 2.80 to 3.99: each time a cap binds, the next-best asset is worse, so extra return costs more CVaR and the frontier is convex (Figure~5). $\sum\beta$ is zero until the first cap binds and grows as more caps bind. At the two highest targets NIFTY gives way to gold.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.62\textwidth]{frontier2.png}
+\caption{Part 2 frontier, in-sample and out-of-sample.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.7\textwidth]{weights2.png}
+\caption{Part 2 weights along the frontier.}
+\end{figure}
+
+\subsection{NIFTY plus the put is a synthetic call}
+Put--call parity at expiry says $S_T+\max(K-S_T,0)=\max(S_T-K,0)+K$: one unit of the index plus one put equals one call plus $K$ in cash. A weight $w_N$ in NIFTY buys $w_N/S_0$ units of the index, and a weight $w_P$ in the put buys $w_P/p_P$ puts, so the two match exactly when $w_P S_0/p_P=w_N$. This holds to four decimals at 7 of the 9 risky Part 2 points (Table~7).
+
+\begin{table}[h]\centering\small
+\begin{tabular}{rrrr}\toprule
+$r_t$ & NIFTY weight & 25600P weight & $w_PS_0/p_P$\\\midrule
+0.0316 & 0.9255 & 0.0190 & 0.9255\\
+0.0576 & 0.8536 & 0.0175 & 0.8536\\
+0.0835 & 0.7779 & 0.0160 & 0.7779\\
+0.1094 & 0.7007 & 0.0144 & 0.7007\\
+0.1354 & 0.6157 & 0.0126 & 0.6157\\
+0.1613 & 0.5285 & 0.0108 & 0.5285\\
+0.1872 & 0.4384 & 0.0090 & 0.4384\\
+0.2132 & 0.1803 & 0.0185 & 0.9002\\
+0.2391 & 0.0000 & 0.0382 & 1.8624\\\bottomrule
+\end{tabular}
+\caption{The put exactly hedges NIFTY below 25600, except at the two highest targets.}
+\end{table}
+
+So the optimiser is still buying the 25600 call, directly up to the cap and synthetically through NIFTY and the put. The synthetic version keeps the strike amount in cash, so it is much less leveraged. If the index ends below 25600 it loses only about 1.0\% of the capital in it, against 100\% for the real call. That is why the optimiser uses it even before the 25600C cap binds. It also explains why in-sample and out-of-sample CVaR match exactly at these points. When the index ends below the lowest call strike held, every position has a fixed loss, so the portfolio loss is the same in all those scenarios, and more than 5\% of both samples end there. At the two highest targets the put no longer matches NIFTY, gold enters, and the two CVaRs part ways, as you would normally expect.
+
+\subsection{What the cap costs}
+The 15\% cap is a modelling choice, so rather than defend the number we measure its cost. Table~8 re-solves the middle Part 2 target ($r_t=0.1354$) for several caps.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{rrrr}\toprule
+cap $c$ & CVaR in & $\sum\beta$ (options) & CVaR out\\\midrule
+0.10 & 0.3979 & 0.4524 & 0.3979\\
+0.15 & 0.3782 & 0.3301 & 0.3782\\
+0.20 & 0.3667 & 0.0727 & 0.3667\\
+0.30 & 0.3594 & 0.0727 & 0.3594\\
+none & 0.3558 & 0.0000 & 0.3558\\\bottomrule
+\end{tabular}
+\caption{Sensitivity of the optimal CVaR to the option cap at the middle target.}
+\end{table}
+
+At $c=0.15$ the duals give $\sum\beta=0.330$, so raising every option cap by 0.01 should lower CVaR by about 0.0033. The finite-difference slope from 0.15 to 0.20 is $-0.231$ per unit of cap. That lies between $-\sum\beta$ at 0.15 ($-0.330$) and at 0.20 ($-0.073$), as it must, because the optimal value of an LP is piecewise linear and convex in its right-hand side. Removing the cap altogether lowers CVaR only from 0.3782 to 0.3558. So the cap changes the portfolio a lot but costs little risk, and the duals show how much.
+
+\section{Limitations}
+\begin{itemize}
+\item \textbf{Overlapping windows.} Consecutive 24-day windows share most of their days, so the 1208 training returns hold only about 50 independent observations. The i.i.d.\ bootstrap ignores this and understates the estimation error in $\mu$.
+\item \textbf{One price snapshot.} We apply today's premiums to historical index moves and do not model volatility regimes. The out-of-sample test uses premiums that did not exist in 2024--2025, so it shows sensitivity to realised volatility, not a tradable backtest.
+\item \textbf{Price quality.} Last traded prices are not quoted at the same moment and may be stale for the less active strikes. We ignore bid--ask spreads, transaction costs and integer lot sizes.
+\item \textbf{Long-only.} Without short positions we cannot form spreads or write options. In Part 1 this makes every contract's CVaR equal to 1 and pushes the solution to a corner. In Part 2 the per-option cap is a modelling choice, priced by its dual and not derived from data.
+\item \textbf{Estimation risk.} The solution depends entirely on how the $\mu_i$ rank, and that ranking is noisy (Table~5). A robust or regularised version would be a natural extension.
+\end{itemize}
+
+\section*{Appendix: reproducing the results}
+Install the requirements with \texttt{pip install -r requirements.txt} and run all cells of \texttt{main.ipynb}. The notebook reads \texttt{data/options.csv} and the cached prices in \texttt{data/prices.csv}, solves both frontiers, the stability study and the cap sweep, runs the checks in Table~2, and writes \texttt{frontier.csv}, \texttt{weights.csv}, \texttt{stability.csv}, their Part 2 versions, \texttt{caps.csv} and seven figures to \texttt{out/}. It prints ``all checks passed'' at the end. All of the code is in this one notebook: constants, data and scenarios, the LP, frontier and checks (Table~2), both experiments and the plots.
+
+\textbf{Reference.} R.~T.~Rockafellar and S.~Uryasev, ``Optimization of conditional value-at-risk,'' \emph{Journal of Risk} 2(3), 21--41, 2000.
+
+\end{document}
