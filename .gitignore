@@ -1,2 +1,13 @@
 .venv/
 __pycache__/
+
+.claude/
+.agents/
+skills-lock.json
+CLAUDE.md
+AGENTS.md
+
+# LaTeX build files
+*.aux
+*.log
+*.out

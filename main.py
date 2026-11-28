@@ -5,7 +5,7 @@ import utils
 from model import solve, frontier, cvar, loss, check, max_excess
 
 S0 = 25349.65                 # NIFTY spot at the 23-Nov-2026 close, when the option chain was exported
-T = 24                        # trading days to expiry (24-Nov-2026 to 29-Dec-2026, NSE holidays removed)
+T = 24                        # trading days to expiry (25-Nov to 29-Dec-2026; 24-Nov and 25-Dec are NSE holidays)
 S = 400                       # in-sample scenarios
 a = 0.05                      # CVaR tail level
 SEED = 42
@@ -17,6 +17,11 @@ S_LIST = [200, 400, 600, 800]
 RF = 0.06 * T / 252           # part 2: 6% T-bill yield over T days
 CAP = 0.15                    # part 2: max weight per option contract
 CAPS = [0.10, 0.15, 0.20, 0.30, 1.0]
+
+
+def caps_vec(c, n):
+    # per-asset caps: c on each of the n options, 1 on NIFTY and GOLD
+    return np.r_[np.full(n, c), 1, 1]
 
 
 def table(R_in, R_out, pts, lab, tag):
@@ -69,13 +74,13 @@ if __name__ == "__main__":
     # part 2: add NIFTY and GOLD, cash earns the T-bill rate, options capped at CAP
     print("part 2: options + NIFTY + GOLD + T-bills")
     R2_in, R2_out = np.hstack([R_in, rho]), np.hstack([R_out, r_te])
-    pts2 = frontier(R2_in, a, NPTS, RF, np.r_[np.full(n, CAP), 1, 1])
+    pts2 = frontier(R2_in, a, NPTS, RF, caps_vec(CAP, n))
     fr2, W2 = table(R2_in, R2_out, pts2, lab + ["NIFTY", "GOLD"], "2")
 
     # sweep the cap at the middle target; -sum(beta) is the slope of the optimal CVaR in the cap
     cs = []
     for c in CAPS:
-        cv = np.r_[np.full(n, c), 1, 1]
+        cv = caps_vec(c, n)
         res = solve(R2_in, min(pts2[mid]["rt"], RF + 0.8 * max_excess(R2_in, RF, cv)), a, RF, cv)
         cs.append(dict(cap=c, rt=res["rt"], cvar_in=res["obj"], cap_dual=res["beta"][:n].sum(),
                        cvar_out=cvar(loss(R2_out, res), a)))
